@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:wanandroid_flutter/src/core/paging/paging_state.dart';
 import 'package:wanandroid_flutter/src/core/theme/wan_theme.dart';
 import 'package:wanandroid_flutter/src/core/ui/article_card.dart';
+import 'package:wanandroid_flutter/src/core/ui/network_list_page.dart';
 import 'package:wanandroid_flutter/src/core/ui/search_icon.dart';
 import 'package:wanandroid_flutter/src/features/home/component/daily_question_card.dart';
 import 'package:wanandroid_flutter/src/features/home/state/home_ui_state.dart';
@@ -28,76 +28,40 @@ class HomeScreen extends ConsumerWidget {
     final HomeUiState state = ref.watch(homeViewModelProvider);
     final HomeViewModel viewModel = ref.read(homeViewModelProvider.notifier);
     viewModel.reportStartupFrame(state);
-    final PagedState<Article> articles = state.articles;
-    if (articles.items.isEmpty && articles.isInitialLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (articles.items.isEmpty && articles.initialError != null) {
-      return _HomeInitialError(onRetry: viewModel.retryInitial);
-    }
-    return NotificationListener<ScrollNotification>(
-      onNotification: (ScrollNotification notification) {
-        if (notification.metrics.extentAfter < 480) {
-          unawaited(viewModel.loadMore());
-        }
-        return false;
-      },
-      child: RefreshIndicator(
-        onRefresh: viewModel.refresh,
-        child: CustomScrollView(
-          key: const PageStorageKey<String>('home-scroll'),
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: <Widget>[
-            SliverToBoxAdapter(child: _SearchEntry(onTap: onSearchTap)),
-            SliverToBoxAdapter(
-              child: _DailyQuestionSection(
-                state: state.questions,
-                onArticleTap: onArticleTap,
-                onViewAll: onViewAllQuestions,
-                onRetry: viewModel.retryQuestions,
-                visible: state.visible,
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  context.spacing.page,
-                  context.spacing.small,
-                  context.spacing.page,
-                  context.spacing.medium,
-                ),
-                child: Text(
-                  '最新博文',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-              ),
-            ),
-            if (articles.items.isEmpty)
-              const SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(child: Text('暂无文章')),
-              )
-            else
-              SliverList.builder(
-                itemCount: articles.items.length,
-                itemBuilder: (BuildContext context, int index) {
-                  final Article article = articles.items[index];
-                  return ArticleCard(
-                    key: ValueKey<int>(article.id),
-                    article: article,
-                    onTap: () => onArticleTap(article),
-                  );
-                },
-              ),
-            SliverToBoxAdapter(
-              child: _HomeFooter(
-                state: articles,
-                onRetry: viewModel.retryLoadMore,
-                onContinue: viewModel.continueAfterPause,
-              ),
-            ),
-          ],
+    return NetworkListPage<Article>(
+      state: state.articles,
+      scrollKey: const PageStorageKey<String>('home-scroll'),
+      emptyLabel: '暂无文章',
+      pagingEnabled: state.visible,
+      onRefresh: viewModel.refresh,
+      onRetryInitial: viewModel.retryInitial,
+      onRetryRefresh: viewModel.retryRefresh,
+      onLoadMore: viewModel.loadMore,
+      onRetryLoadMore: viewModel.retryLoadMore,
+      onContinue: viewModel.continueAfterPause,
+      headers: [
+        _SearchEntry(onTap: onSearchTap),
+        _DailyQuestionSection(
+          state: state.questions,
+          onArticleTap: onArticleTap,
+          onViewAll: onViewAllQuestions,
+          onRetry: viewModel.retryQuestions,
+          visible: state.visible,
         ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            context.spacing.page,
+            context.spacing.small,
+            context.spacing.page,
+            context.spacing.medium,
+          ),
+          child: Text('最新博文', style: Theme.of(context).textTheme.headlineSmall),
+        ),
+      ],
+      itemBuilder: (context, article, index) => ArticleCard(
+        key: ValueKey<int>(article.id),
+        article: article,
+        onTap: () => onArticleTap(article),
       ),
     );
   }
@@ -261,69 +225,15 @@ class _DailyQuestionSectionState extends State<_DailyQuestionSection> {
               padding: EdgeInsets.all(24),
               child: CircularProgressIndicator(),
             )
-          else if (widget.state.error != null)
+          else if (widget.state.error == null)
+            const Padding(padding: EdgeInsets.all(16), child: Text('暂无每日一问')),
+          if (widget.state.error != null)
             TextButton(
               onPressed: widget.onRetry,
               child: const Text('每日一问加载失败，点击重试'),
-            )
-          else
-            const Padding(padding: EdgeInsets.all(16), child: Text('暂无每日一问')),
+            ),
         ],
       ),
     );
   }
-}
-
-class _HomeFooter extends StatelessWidget {
-  const _HomeFooter({
-    required this.state,
-    required this.onRetry,
-    required this.onContinue,
-  });
-
-  final PagedState<Article> state;
-  final VoidCallback onRetry;
-  final VoidCallback onContinue;
-
-  @override
-  Widget build(BuildContext context) {
-    if (state.isLoadingMore) {
-      return const Padding(
-        padding: EdgeInsets.all(24),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-    if (state.loadMoreError != null) {
-      return Center(
-        child: TextButton(onPressed: onRetry, child: const Text('加载失败，点击重试')),
-      );
-    }
-    if (state.autoLoadPaused) {
-      return Center(
-        child: TextButton(onPressed: onContinue, child: const Text('继续加载')),
-      );
-    }
-    return Padding(
-      padding: EdgeInsets.all(context.spacing.section),
-      child: Center(child: Text(state.canLoadMore ? '继续滑动加载' : '已经到底了')),
-    );
-  }
-}
-
-class _HomeInitialError extends StatelessWidget {
-  const _HomeInitialError({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: context.spacing.small,
-      children: <Widget>[
-        const Text('首页加载失败'),
-        FilledButton(onPressed: onRetry, child: const Text('重试')),
-      ],
-    ),
-  );
 }

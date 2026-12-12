@@ -34,6 +34,13 @@ void main() {
       0,
     );
     expect(find.textContaining('分类：'), findsNothing);
+    final hiddenParent = find.descendant(
+      of: find.byKey(const ValueKey<String>('topic-20')),
+      matching: find.text('移动开发'),
+    );
+    expect(Focus.of(tester.element(hiddenParent)).canRequestFocus, isFalse);
+    expect(hiddenParent.hitTestable(), findsNothing);
+    expect(find.semantics.byLabel('移动开发'), findsNothing);
 
     await tester.drag(
       find.byKey(const ValueKey<String>('topic-pager')),
@@ -41,6 +48,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('专题文章 11'), findsOneWidget);
+    expect(Focus.of(tester.element(hiddenParent)).canRequestFocus, isTrue);
+    expect(find.semantics.byLabel('移动开发'), findsOneWidget);
     expect(
       tester
           .getSize(find.byKey(const ValueKey<String>('topic-menu-slot')))

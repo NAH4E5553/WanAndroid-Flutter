@@ -3,7 +3,7 @@ import 'package:wanandroid_flutter/src/core/paging/paging_state.dart';
 import 'package:wanandroid_flutter/src/core/result/data_result.dart';
 import 'package:wanandroid_flutter/src/core/theme/wan_theme.dart';
 
-class NetworkListPage<T> extends StatelessWidget {
+class NetworkListPage<T> extends StatefulWidget {
   const NetworkListPage({
     required this.state,
     required this.itemBuilder,
@@ -14,6 +14,7 @@ class NetworkListPage<T> extends StatelessWidget {
     required this.onContinue,
     this.emptyLabel = '暂无内容',
     this.scrollKey,
+    this.headers = const <Widget>[],
     this.pagingEnabled = true,
     this.onRetryRefresh,
     super.key,
@@ -28,64 +29,102 @@ class NetworkListPage<T> extends StatelessWidget {
   final VoidCallback onContinue;
   final String emptyLabel;
   final Key? scrollKey;
+  final List<Widget> headers;
   final bool pagingEnabled;
   final VoidCallback? onRetryRefresh;
 
   @override
+  State<NetworkListPage<T>> createState() => _NetworkListPageState<T>();
+}
+
+class _NetworkListPageState<T> extends State<NetworkListPage<T>> {
+  late final ScrollController _scroll = ScrollController()
+    ..addListener(_checkForMore);
+  bool _visible = false;
+
+  void _checkForMore() {
+    if (!mounted ||
+        !_visible ||
+        !widget.pagingEnabled ||
+        !widget.state.canAutoLoadMore ||
+        !_scroll.hasClients) {
+      return;
+    }
+    final ScrollPosition position = _scroll.position;
+    if (position.hasContentDimensions && position.extentAfter < 480) {
+      widget.onLoadMore();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (state.items.isEmpty && state.isInitialLoading) {
-      return const Center(child: CircularProgressIndicator());
+    final PagedState<T> state = widget.state;
+    _visible =
+        TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.isCurrentOf(context) ?? true);
+    // 换页、刷新或分类重新可见时，即使滚动位置没变也要按新布局检查。
+    if (_visible && widget.pagingEnabled && state.canAutoLoadMore) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkForMore());
     }
-    if (state.items.isEmpty && state.initialError != null) {
-      return _NetworkError(error: state.initialError!, onRetry: onRetryInitial);
-    }
-    return NotificationListener<ScrollNotification>(
-      onNotification: (ScrollNotification notification) {
-        if (pagingEnabled && notification.metrics.extentAfter < 480) {
-          onLoadMore();
-        }
-        return false;
-      },
-      child: RefreshIndicator(
-        onRefresh: onRefresh,
-        child: ListView.builder(
-          key: scrollKey,
-          physics: const AlwaysScrollableScrollPhysics(),
-          itemCount: state.items.isEmpty
-              ? 1
-              : state.items.length +
-                    1 +
-                    (state.refreshError != null && onRetryRefresh != null
-                        ? 1
-                        : 0),
-          itemBuilder: (BuildContext context, int index) {
-            if (state.items.isEmpty) {
-              return SizedBox(
-                height: MediaQuery.sizeOf(context).height * 0.6,
-                child: Center(child: Text(emptyLabel)),
-              );
-            }
-            final bool showRefreshError =
-                state.refreshError != null && onRetryRefresh != null;
-            if (showRefreshError && index == 0) {
-              return Center(
-                child: TextButton(
-                  onPressed: onRetryRefresh,
-                  child: const Text('刷新失败，点击重试'),
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      child: CustomScrollView(
+        controller: _scroll,
+        key: widget.scrollKey,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          for (final header in widget.headers)
+            SliverToBoxAdapter(child: header),
+          if (state.isInitialLoading)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (state.initialError != null)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _NetworkError(
+                error: state.initialError!,
+                onRetry: widget.onRetryInitial,
+              ),
+            )
+          else ...[
+            if (state.refreshError != null)
+              SliverToBoxAdapter(
+                child: Center(
+                  child: TextButton(
+                    onPressed: widget.onRetryRefresh ?? widget.onRefresh,
+                    child: const Text('刷新失败，点击重试'),
+                  ),
                 ),
-              );
-            }
-            final int itemIndex = index - (showRefreshError ? 1 : 0);
-            if (itemIndex < state.items.length) {
-              return itemBuilder(context, state.items[itemIndex], itemIndex);
-            }
-            return _LoadMoreFooter(
-              state: state,
-              onRetry: onRetryLoadMore,
-              onContinue: onContinue,
-            );
-          },
-        ),
+              ),
+            if (state.items.isEmpty && !state.canLoadMore)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: Text(widget.emptyLabel)),
+              )
+            else ...[
+              SliverList.builder(
+                itemCount: state.items.length,
+                itemBuilder: (context, index) =>
+                    widget.itemBuilder(context, state.items[index], index),
+              ),
+              SliverToBoxAdapter(
+                child: _LoadMoreFooter(
+                  state: state,
+                  onRetry: widget.onRetryLoadMore,
+                  onContinue: widget.onContinue,
+                ),
+              ),
+            ],
+          ],
+        ],
       ),
     );
   }

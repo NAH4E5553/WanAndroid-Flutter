@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:wanandroid_flutter/src/core/text/text_limits.dart';
 import 'package:wanandroid_flutter/src/core/theme/wan_theme.dart';
 import 'package:wanandroid_flutter/src/core/ui/app_scaffold.dart';
 import 'package:wanandroid_flutter/src/core/ui/app_top_bar.dart';
@@ -26,6 +28,16 @@ class SearchScreen extends ConsumerStatefulWidget {
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
+  static final _lengthLimit = TextInputFormatter.withFunction((_, value) {
+    if (!value.composing.isCollapsed) return value;
+    final text = limitSearchText(value.text);
+    if (text.length == value.text.length) return value;
+    return value.replaced(
+      TextRange(start: text.length, end: value.text.length),
+      '',
+    );
+  });
+
   late final TextEditingController _controller;
 
   @override
@@ -63,6 +75,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   child: TextField(
                     controller: _controller,
                     maxLength: maxSearchLength,
+                    inputFormatters: [_lengthLimit],
                     textInputAction: TextInputAction.search,
                     onChanged: viewModel.editInput,
                     onSubmitted: (_) => viewModel.submit(),
@@ -103,6 +116,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     emptyLabel: '没有找到相关文章',
                     onRefresh: viewModel.refresh,
                     onRetryInitial: viewModel.retryInitial,
+                    onRetryRefresh: viewModel.retryRefresh,
                     onLoadMore: viewModel.loadMore,
                     onRetryLoadMore: viewModel.retryLoadMore,
                     onContinue: viewModel.continueAfterPause,
@@ -117,11 +131,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 : _SearchSuggestions(
                     state: state,
                     onSelect: (String value) {
-                      _controller.text = value;
-                      _controller.selection = TextSelection.collapsed(
-                        offset: value.length,
+                      final text = limitSearchText(value);
+                      _controller.value = TextEditingValue(
+                        text: text,
+                        selection: TextSelection.collapsed(offset: text.length),
                       );
-                      unawaited(viewModel.selectKeyword(value));
+                      unawaited(viewModel.selectKeyword(text));
                     },
                     onClearHistory: () => _confirmClear(context, viewModel),
                     onRetry: viewModel.retrySuggestions,
@@ -153,7 +168,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ],
       ),
     );
-    if (confirmed == true) await viewModel.clearHistory();
+    if (confirmed == true && mounted) await viewModel.clearHistory();
   }
 }
 

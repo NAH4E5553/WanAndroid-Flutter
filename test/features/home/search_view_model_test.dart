@@ -15,6 +15,34 @@ import 'package:wanandroid_flutter/src/model/page_result.dart';
 import 'package:wanandroid_flutter/src/model/search_history.dart';
 
 void main() {
+  test(
+    'a slow suggestion read cannot restore cleared search history',
+    () async {
+      final suggestions = _DelayedHistory();
+      final container = ProviderContainer(
+        overrides: [
+          articleRepositoryProvider.overrideWithValue(
+            _SearchArticleRepository(),
+          ),
+          searchSuggestionsRepositoryProvider.overrideWithValue(suggestions),
+          homeChildRouteInstanceProvider.overrideWithValue('history'),
+        ],
+      );
+      addTearDown(container.dispose);
+      final subscription = container.listen(searchViewModelProvider, (_, _) {});
+      await _flush();
+      final model = container.read(searchViewModelProvider.notifier);
+      final retry = model.retrySuggestions();
+      await model.clearHistory();
+      expect(subscription.read().suggestions.history.items, isEmpty);
+      suggestions.blocked.complete(
+        const SearchHistory(items: ['旧记录'], ready: true),
+      );
+      await retry;
+      expect(subscription.read().suggestions.history.items, isEmpty);
+    },
+  );
+
   test('new query cancels and isolates the older result', () async {
     final _SearchArticleRepository articles = _SearchArticleRepository();
     final ProviderContainer container = ProviderContainer(
@@ -171,4 +199,16 @@ class _SearchSuggestionsRepository implements SearchSuggestionsRepository {
 
   @override
   Future<bool> record(String keyword) async => true;
+}
+
+class _DelayedHistory extends _SearchSuggestionsRepository {
+  final blocked = Completer<SearchHistory>();
+  int reads = 0;
+
+  @override
+  Future<SearchHistory> loadHistory() async {
+    reads++;
+    if (reads == 2) return blocked.future;
+    return SearchHistory(items: reads == 1 ? ['旧记录'] : [], ready: true);
+  }
 }

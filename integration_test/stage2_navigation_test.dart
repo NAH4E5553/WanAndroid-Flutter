@@ -14,6 +14,7 @@ import 'package:wanandroid_flutter/src/model/article.dart';
 import 'package:wanandroid_flutter/src/model/page_result.dart';
 import 'package:wanandroid_flutter/src/model/search_history.dart';
 
+import '../test/support/fake_avatar_dependencies.dart';
 import '../test/support/fake_session_repositories.dart';
 import '../test/support/fixed_topic_repository.dart';
 
@@ -30,6 +31,7 @@ void registerStage2NavigationTests() {
       ProviderScope(
         overrides: [
           authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+          avatarRepositoryProvider.overrideWithValue(FakeAvatarRepository()),
           collectionRepositoryProvider.overrideWithValue(
             FakeCollectionRepository(),
           ),

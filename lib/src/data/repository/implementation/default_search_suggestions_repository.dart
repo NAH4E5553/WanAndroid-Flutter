@@ -1,5 +1,6 @@
 import 'package:wanandroid_flutter/src/core/cancellation/request_cancellation.dart';
 import 'package:wanandroid_flutter/src/core/result/data_result.dart';
+import 'package:wanandroid_flutter/src/core/text/text_limits.dart';
 import 'package:wanandroid_flutter/src/data/mapper/wan_response_mapper.dart';
 import 'package:wanandroid_flutter/src/data/network/article_network_data_source.dart';
 import 'package:wanandroid_flutter/src/data/network/dto/search_hot_key_dto.dart';
@@ -11,7 +12,6 @@ final class DefaultSearchSuggestionsRepository
     implements SearchSuggestionsRepository {
   DefaultSearchSuggestionsRepository(this._storage, this._network);
 
-  static const int maxLength = 200;
   static const int maxItems = 20;
 
   final SearchHistoryStorage _storage;
@@ -58,7 +58,7 @@ final class DefaultSearchSuggestionsRepository
 
   @override
   Future<bool> record(String keyword) => _enqueue(() async {
-    final String normalized = _take(keyword.trim());
+    final String normalized = limitSearchText(keyword.trim());
     if (normalized.isEmpty) {
       return;
     }
@@ -79,7 +79,7 @@ final class DefaultSearchSuggestionsRepository
   List<String> _normalize(Iterable<String> values) {
     final Map<String, String> unique = <String, String>{};
     for (final String raw in values) {
-      final String value = _take(raw.trim());
+      final String value = limitSearchText(raw.trim());
       if (value.isNotEmpty) {
         unique.putIfAbsent(value, () => value);
       }
@@ -89,7 +89,4 @@ final class DefaultSearchSuggestionsRepository
     }
     return unique.values.toList(growable: false);
   }
-
-  String _take(String value) =>
-      value.length <= maxLength ? value : value.substring(0, maxLength);
 }

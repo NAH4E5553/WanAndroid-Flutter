@@ -20,6 +20,8 @@ class _SignedInCollectionRepository extends ChangeNotifier
   }
 
   CollectionSnapshot _snapshot = const CollectionSnapshot();
+  final pages = <int>[];
+  bool emptyFirstPage = false;
 
   @override
   CollectionSnapshot get current => _snapshot;
@@ -34,6 +36,15 @@ class _SignedInCollectionRepository extends ChangeNotifier
     int generation,
     int page,
   ) async {
+    pages.add(page);
+    if (emptyFirstPage && page == 0) {
+      return const DataSuccess<PageResult<CollectionItem>>(
+        PageResult<CollectionItem>(items: [], nextPage: 1),
+      );
+    }
+    if (page == 1 && pages.length == 2) {
+      return const DataFailure<PageResult<CollectionItem>>(DataError.network);
+    }
     final CollectionItem item = CollectionItem(
       target: const CollectionTarget(42, 501),
       article: Article(
@@ -80,6 +91,36 @@ class _MemoryThemePreferences implements ThemeStorage {
 }
 
 void main() {
+  testWidgets('a filtered first page can recover from an append failure', (
+    tester,
+  ) async {
+    final repository = _SignedInCollectionRepository()..emptyFirstPage = true;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [collectionRepositoryProvider.overrideWithValue(repository)],
+        child: MaterialApp(
+          theme: wanTheme(brightness: Brightness.light),
+          home: CollectionsScreen(
+            onBack: () {},
+            onLoginTap: () {},
+            onArticleTap: (_, _, _) {},
+          ),
+        ),
+      ),
+    );
+    for (int i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(repository.pages, [0, 1]);
+    expect(find.text('加载失败，点击重试'), findsOneWidget);
+    await tester.tap(find.text('加载失败，点击重试'));
+    await tester.pump();
+    await tester.pump();
+    expect(repository.pages, [0, 1, 1]);
+    expect(find.byType(ArticleCard), findsOneWidget);
+    expect(find.text('已经到底了'), findsOneWidget);
+  });
+
   for (final Brightness brightness in <Brightness>[
     Brightness.light,
     Brightness.dark,

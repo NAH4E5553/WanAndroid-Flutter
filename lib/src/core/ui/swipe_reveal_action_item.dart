@@ -1,5 +1,50 @@
 import 'package:flutter/material.dart';
 
+/// 每个列表只展开一行。覆盖路由或离开前台时收起，避免返回后误触。
+mixin SwipeRevealListState<T extends StatefulWidget> on State<T> {
+  String? _revealedKey;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        if (state != AppLifecycleState.resumed) closeRevealed();
+      },
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) == false) _revealedKey = null;
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  bool isRevealed(String key) => _revealedKey == key;
+
+  void reveal(String key) => setState(() => _revealedKey = key);
+
+  void closeRevealed() {
+    if (_revealedKey != null) setState(() => _revealedKey = null);
+  }
+
+  bool closeOnScroll(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical &&
+        (notification is ScrollStartNotification ||
+            notification is ScrollUpdateNotification)) {
+      closeRevealed();
+    }
+    return false;
+  }
+}
+
 /// 历史删除与收藏移除共用的左滑揭示容器。
 /// 各 Feature 之间只有图标、tooltip 与回调不同。
 /// 操作层始终存在于前景之后,以避免创建/销毁闪烁;
@@ -59,14 +104,19 @@ class _SwipeRevealActionItemState extends State<SwipeRevealActionItem> {
                           ignoring: !widget.revealed,
                           child: ExcludeSemantics(
                             excluding: !widget.revealed,
-                            child: IconButton(
-                              tooltip: widget.revealed
-                                  ? widget.actionTooltip
-                                  : null,
-                              onPressed: widget.onAction,
-                              icon: Icon(
-                                widget.actionIcon,
-                                color: colors.onError,
+                            child: ExcludeFocus(
+                              excluding: !widget.revealed,
+                              child: IconButton(
+                                tooltip: widget.revealed
+                                    ? widget.actionTooltip
+                                    : null,
+                                onPressed: widget.revealed
+                                    ? widget.onAction
+                                    : null,
+                                icon: Icon(
+                                  widget.actionIcon,
+                                  color: colors.onError,
+                                ),
                               ),
                             ),
                           ),
