@@ -7,6 +7,7 @@ import 'package:wanandroid_flutter/src/core/cancellation/request_cancellation.da
 import 'package:wanandroid_flutter/src/core/diagnostics/startup_metrics.dart';
 import 'package:wanandroid_flutter/src/core/platform/app_visibility.dart';
 import 'package:wanandroid_flutter/src/core/result/data_result.dart';
+import 'package:wanandroid_flutter/src/core/startup/startup_reveal_controller.dart';
 import 'package:wanandroid_flutter/src/data/repository/contract/article_repository.dart';
 import 'package:wanandroid_flutter/src/features/home/state/home_ui_state.dart';
 import 'package:wanandroid_flutter/src/features/home/view_model/home_dependencies.dart';
@@ -15,6 +16,50 @@ import 'package:wanandroid_flutter/src/model/article.dart';
 import 'package:wanandroid_flutter/src/model/page_result.dart';
 
 void main() {
+  test(
+    'a hidden home waits for visibility and releases its startup callback',
+    () async {
+      final repository = _FakeArticleRepository();
+      final container = ProviderContainer(
+        overrides: [articleRepositoryProvider.overrideWithValue(repository)],
+      );
+      final visibility = container.read(appVisibilityProvider.notifier);
+      visibility.updateLifecycle(AppLifecycleState.paused);
+      container.listen(homeViewModelProvider, (_, _) {});
+      await _flush();
+      expect(repository.articlePages, isEmpty);
+      expect(repository.questionRequests, 0);
+      visibility.updateLifecycle(AppLifecycleState.resumed);
+      await _flush();
+      expect(repository.articlePages, [0]);
+      expect(repository.questionRequests, 1);
+      expect(StartupRevealController.onDone, isNotNull);
+      container.dispose();
+      expect(StartupRevealController.onDone, isNull);
+    },
+  );
+
+  test('dispose removes only the callback owned by this home', () async {
+    ProviderContainer host() {
+      final container = ProviderContainer(
+        overrides: [
+          articleRepositoryProvider.overrideWithValue(_FakeArticleRepository()),
+        ],
+      );
+      container.listen(homeViewModelProvider, (_, _) {});
+      return container;
+    }
+
+    final first = host();
+    final second = host();
+    await _flush();
+    final callback = StartupRevealController.onDone;
+    first.dispose();
+    expect(StartupRevealController.onDone, same(callback));
+    second.dispose();
+    expect(StartupRevealController.onDone, isNull);
+  });
+
   for (final String outcome in <String>['success', 'empty', 'error']) {
     testWidgets('startup requires both rendered resources: $outcome', (
       tester,

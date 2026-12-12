@@ -5,13 +5,12 @@ import 'package:wanandroid_flutter/src/core/cancellation/request_cancellation.da
 import 'package:wanandroid_flutter/src/core/paging/paging_controller.dart';
 import 'package:wanandroid_flutter/src/core/paging/paging_state.dart';
 import 'package:wanandroid_flutter/src/core/result/data_result.dart';
+import 'package:wanandroid_flutter/src/core/text/text_limits.dart';
 import 'package:wanandroid_flutter/src/data/repository/contract/article_repository.dart';
 import 'package:wanandroid_flutter/src/features/home/state/search_ui_state.dart';
 import 'package:wanandroid_flutter/src/features/home/view_model/home_dependencies.dart';
 import 'package:wanandroid_flutter/src/model/article.dart';
 import 'package:wanandroid_flutter/src/model/search_history.dart';
-
-const int maxSearchLength = 200;
 
 final NotifierProvider<SearchViewModel, SearchUiState> searchViewModelProvider =
     NotifierProvider<SearchViewModel, SearchUiState>(
@@ -24,6 +23,7 @@ class SearchViewModel extends Notifier<SearchUiState> {
   late final PagingController<Article, String> _paging;
   StreamSubscription<PagingSnapshot<Article, String>>? _pagingSubscription;
   DefaultRequestCancellationController? _hotKeyCancellation;
+  int _historyRead = 0;
 
   @override
   SearchUiState build() {
@@ -54,7 +54,7 @@ class SearchViewModel extends Notifier<SearchUiState> {
   }
 
   void editInput(String value) {
-    final String text = _take(value, maxSearchLength);
+    final String text = limitSearchText(value);
     if (text == state.input) return;
     state = state.copyWith(input: text, isEditing: true);
   }
@@ -108,14 +108,16 @@ class SearchViewModel extends Notifier<SearchUiState> {
   Future<void> continueAfterPause() => _paging.continueAfterPause();
 
   Future<void> _loadSuggestions() async {
+    if (!ref.mounted) return;
     await Future.wait<void>(<Future<void>>[_loadHistory(), _loadHotKeys()]);
   }
 
   Future<void> _loadHistory() async {
+    final int read = ++_historyRead;
     final SearchHistory history = await ref
         .read(searchSuggestionsRepositoryProvider)
         .loadHistory();
-    if (!ref.mounted) return;
+    if (!ref.mounted || read != _historyRead) return;
     state = state.copyWith(
       suggestions: state.suggestions.copyWith(history: history),
     );
@@ -155,6 +157,3 @@ class SearchViewModel extends Notifier<SearchUiState> {
     }
   }
 }
-
-String _take(String value, int maxLength) =>
-    value.length <= maxLength ? value : value.substring(0, maxLength);

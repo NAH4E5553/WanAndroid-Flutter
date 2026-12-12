@@ -25,16 +25,15 @@ class ReadingHistoryScreen extends ConsumerStatefulWidget {
       _ReadingHistoryScreenState();
 }
 
-class _ReadingHistoryScreenState extends ConsumerState<ReadingHistoryScreen> {
-  String? _revealedUrl;
-
+class _ReadingHistoryScreenState extends ConsumerState<ReadingHistoryScreen>
+    with SwipeRevealListState<ReadingHistoryScreen> {
   Future<void> _delete(String url) async {
     final bool deleted = await ref
         .read(readingHistoryViewModelProvider.notifier)
         .delete(url);
     if (!mounted) return;
     if (deleted) {
-      setState(() => _revealedUrl = null);
+      if (isRevealed(url)) closeRevealed();
     } else {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('删除失败，请重试')));
@@ -92,13 +91,10 @@ class _ReadingHistoryScreenState extends ConsumerState<ReadingHistoryScreen> {
         ),
         body: NotificationListener<ScrollNotification>(
           onNotification: (notification) {
-            if (notification is ScrollStartNotification &&
-                notification.dragDetails != null &&
-                _revealedUrl != null) {
-              setState(() => _revealedUrl = null);
-            }
+            closeOnScroll(notification);
             if (notification.metrics.extentAfter < 300 &&
                 !state.loading &&
+                state.error == null &&
                 state.hasMore) {
               unawaited(
                 ref.read(readingHistoryViewModelProvider.notifier).loadMore(),
@@ -132,7 +128,11 @@ class _ReadingHistoryScreenState extends ConsumerState<ReadingHistoryScreen> {
                                 .read(readingHistoryViewModelProvider.notifier)
                                 .loadMore(),
                           ),
-                          child: const Text('加载更多失败，点击重试'),
+                          child: Text(
+                            state.error == HistoryReadFailure.reload
+                                ? '刷新失败，点击重试'
+                                : '加载更多失败，点击重试',
+                          ),
                         );
                       }
                       return state.loading
@@ -143,9 +143,9 @@ class _ReadingHistoryScreenState extends ConsumerState<ReadingHistoryScreen> {
                     return _HistoryRow(
                       key: ValueKey(entry.url),
                       entry: entry,
-                      revealed: _revealedUrl == entry.url,
-                      onReveal: () => setState(() => _revealedUrl = entry.url),
-                      onClose: () => setState(() => _revealedUrl = null),
+                      revealed: isRevealed(entry.url),
+                      onReveal: () => reveal(entry.url),
+                      onClose: closeRevealed,
                       onDelete: () => _delete(entry.url),
                       onRead: () => widget.onRead(
                         entry.url,

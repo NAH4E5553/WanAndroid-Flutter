@@ -46,9 +46,10 @@ class HomeViewModel extends Notifier<HomeUiState> {
     // 已经捕获了按 build 的答案，因此在被覆盖期间
     // 构建的帧绝不会被追溯地
     // 重新标注。
-    StartupRevealController.onDone = _onStartupDone;
+    final void Function() onDone = republish;
+    StartupRevealController.onDone = onDone;
     ref.onDispose(() {
-      if (identical(StartupRevealController.onDone, _onStartupDone)) {
+      if (identical(StartupRevealController.onDone, onDone)) {
         StartupRevealController.onDone = null;
       }
     });
@@ -70,13 +71,17 @@ class HomeViewModel extends Notifier<HomeUiState> {
       unawaited(_articleSubscription?.cancel());
       unawaited(_articles.dispose());
     });
-    unawaited(Future<void>.microtask(_articles.startInitialLoad));
-    unawaited(Future<void>.microtask(_requestQuestions));
+    unawaited(Future<void>.microtask(_loadVisibleContent));
     return HomeUiState(visible: _visible);
   }
 
-  void _onStartupDone() {
-    republish();
+  void _loadVisibleContent() {
+    if (!ref.mounted || !_visible) return;
+    unawaited(_articles.startInitialLoad());
+    unawaited(_articles.resumeLoading());
+    if (state.questions.loading && _questionCancellation == null) {
+      unawaited(_requestQuestions());
+    }
   }
 
   /// 发布当前状态的一个全新的不可变快照（新身份，内容相同）。
@@ -148,7 +153,8 @@ class HomeViewModel extends Notifier<HomeUiState> {
 
   Future<void> retryInitial() => _articles.retryInitial();
   Future<void> retryRefresh() => _articles.retryRefresh();
-  Future<void> loadMore() => _articles.loadMore();
+  Future<void> loadMore() =>
+      _visible ? _articles.loadMore() : Future<void>.value();
   Future<void> retryLoadMore() => _articles.retryAppend();
   Future<void> continueAfterPause() => _articles.continueAfterPause();
   Future<void> retryQuestions() => _requestQuestions();
@@ -158,11 +164,11 @@ class HomeViewModel extends Notifier<HomeUiState> {
     _visible = visible;
     state = state.copyWith(visible: visible);
     if (visible) {
-      unawaited(_articles.resumeLoading());
-      if (state.questions.loading) unawaited(_requestQuestions());
+      _loadVisibleContent();
     } else {
       _articles.pauseLoading();
       _questionCancellation?.cancel();
+      _questionCancellation = null;
     }
   }
 

@@ -160,21 +160,24 @@ class _TopicsCategoryPaneState extends State<_TopicsCategoryPane>
               alignment: Alignment.centerLeft,
               minWidth: menuWidth,
               maxWidth: menuWidth,
-              child: ExcludeSemantics(
+              child: ExcludeFocus(
                 excluding: !_expanded,
-                child: IgnorePointer(
-                  ignoring: !_expanded,
-                  child: Opacity(
-                    key: const ValueKey<String>('topic-menu-fade'),
-                    opacity: _sidebar.value,
-                    child: Transform.translate(
-                      offset: Offset(-menuWidth * (1 - _sidebar.value), 0),
-                      child: SizedBox(
-                        width: menuWidth,
-                        child: _TopicMenu(
-                          topics: widget.state.parents,
-                          selectedId: widget.state.selectedParentId!,
-                          onSelect: widget.viewModel.selectParent,
+                child: ExcludeSemantics(
+                  excluding: !_expanded,
+                  child: IgnorePointer(
+                    ignoring: !_expanded,
+                    child: Opacity(
+                      key: const ValueKey<String>('topic-menu-fade'),
+                      opacity: _sidebar.value,
+                      child: Transform.translate(
+                        offset: Offset(-menuWidth * (1 - _sidebar.value), 0),
+                        child: SizedBox(
+                          width: menuWidth,
+                          child: _TopicMenu(
+                            topics: widget.state.parents,
+                            selectedId: widget.state.selectedParentId!,
+                            onSelect: widget.viewModel.selectParent,
+                          ),
                         ),
                       ),
                     ),

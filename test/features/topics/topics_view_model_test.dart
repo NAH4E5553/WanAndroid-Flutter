@@ -16,6 +16,55 @@ import 'package:wanandroid_flutter/src/model/topic.dart';
 
 void main() {
   test(
+    'a hidden tree stays idle and resume never waits for a stale read',
+    () async {
+      final repository = _DelayedTopics();
+      final container = ProviderContainer(
+        overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      final state = container.listen(topicsViewModelProvider, (_, _) {});
+      await _flush();
+      expect(repository.treeRequests, isEmpty);
+      final model = container.read(topicsViewModelProvider.notifier);
+      model.setVisible(true);
+      await _flush();
+      final first = repository.treeRequests.single;
+      model.setVisible(false);
+      expect(first.isCancelled, isTrue);
+      model.setVisible(true);
+      await _flush();
+      expect(repository.treeRequests, hasLength(2));
+      expect(state.read().selectedId, 11);
+      repository.stale.complete(
+        const DataFailure<List<Topic>>(DataError.network),
+      );
+      await _flush();
+      expect(state.read().error, isNull);
+      expect(repository.requests.single.categoryId, 11);
+    },
+  );
+
+  test(
+    'resume starts a fresh tree before the cancelled request settles',
+    () async {
+      final repository = _DelayedTopics();
+      final container = _container(repository);
+      addTearDown(container.dispose);
+      await _flush();
+      final model = container.read(topicsViewModelProvider.notifier);
+      model.setVisible(false);
+      model.setVisible(true);
+      await _flush();
+      expect(repository.treeRequests, hasLength(2));
+      expect(repository.requests.single.categoryId, 11);
+      repository.stale.complete(const DataSuccess<List<Topic>>([]));
+      await _flush();
+      expect(container.read(topicsViewModelProvider).selectedId, 11);
+    },
+  );
+
+  test(
     'selects first real child and keeps equal names separate by ID',
     () async {
       final _TopicFixture repository = _TopicFixture();
@@ -281,6 +330,18 @@ class _PageRequest {
 
   void fail(DataError error) =>
       _result.complete(DataFailure<PageResult<Article>>(error));
+}
+
+class _DelayedTopics extends _TopicFixture {
+  final treeRequests = <RequestCancellation>[];
+  final stale = Completer<DataResult<List<Topic>>>();
+
+  @override
+  Future<DataResult<List<Topic>>> topics(RequestCancellation cancellation) {
+    treeRequests.add(cancellation);
+    if (treeRequests.length == 1) return stale.future;
+    return super.topics(cancellation);
+  }
 }
 
 class _TopicFixture implements TopicRepository {

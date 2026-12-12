@@ -9,6 +9,68 @@ import 'package:wanandroid_flutter/src/data/repository/implementation/default_re
 import 'package:wanandroid_flutter/src/features/profile/view/reading_history_screen.dart';
 
 void main() {
+  testWidgets('hidden history actions cannot take focus and close on cover', (
+    tester,
+  ) async {
+    final database = ReadingHistoryDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = DefaultReadingHistoryRepository(database);
+    await repository.record(url: 'https://example.test/row', title: '标题');
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          readingHistoryRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: MaterialApp(
+          theme: wanTheme(brightness: Brightness.dark),
+          home: ReadingHistoryScreen(
+            onBack: () {},
+            onPopped: () {},
+            onRead: (_, _, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    final icon = find.byIcon(Icons.delete_outline);
+    expect(Focus.of(tester.element(icon)).canRequestFocus, isFalse);
+    final action = find.semantics.byPredicate(
+      (node) => node.tooltip == '删除历史' || node.label == '删除历史',
+    );
+    expect(action, findsNothing);
+    expect(icon.hitTestable(), findsNothing);
+
+    Future<void> reveal() async {
+      await tester.drag(find.text('标题'), const Offset(-180, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byTooltip('删除历史'), findsOneWidget);
+      expect(Focus.of(tester.element(icon)).canRequestFocus, isTrue);
+      expect(action, findsOneWidget);
+      expect(icon.hitTestable(), findsOneWidget);
+    }
+
+    await reveal();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byTooltip('删除历史'), findsNothing);
+    expect(action, findsNothing);
+    await reveal();
+    await tester.tap(find.byTooltip('清空历史'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byTooltip('删除历史'), findsNothing);
+    expect(action, findsNothing);
+    expect(Focus.of(tester.element(icon)).canRequestFocus, isFalse);
+    expect(find.text('标题'), findsOneWidget);
+  });
+
   testWidgets('history opens a URL, reveals delete and confirms clear', (
     tester,
   ) async {

@@ -32,6 +32,7 @@ class DailyQuestionsScreen extends ConsumerWidget {
         state: state,
         onRefresh: viewModel.refresh,
         onRetryInitial: viewModel.retryInitial,
+        onRetryRefresh: viewModel.retryRefresh,
         onLoadMore: viewModel.loadMore,
         onRetryLoadMore: viewModel.retryLoadMore,
         onContinue: viewModel.continueAfterPause,

@@ -24,8 +24,6 @@ class TopicsViewModel extends Notifier<TopicsUiState> {
   final Map<int, int> _lastChild = <int, int>{};
   StreamSubscription<PagingSnapshot<Article, int>>? _pageSubscription;
   DefaultRequestCancellationController? _categoryCancellation;
-  int _categoryGeneration = 0;
-  bool _categoryBusy = false;
   bool _visible = false;
 
   @override
@@ -49,9 +47,7 @@ class TopicsViewModel extends Notifier<TopicsUiState> {
   }
 
   Future<void> retryTopics() async {
-    if (_categoryBusy) return;
-    _categoryBusy = true;
-    final int generation = ++_categoryGeneration;
+    if (!ref.mounted || !_visible || _categoryCancellation != null) return;
     final DefaultRequestCancellationController cancellation =
         DefaultRequestCancellationController();
     _categoryCancellation = cancellation;
@@ -62,7 +58,7 @@ class TopicsViewModel extends Notifier<TopicsUiState> {
         cancellation.signal,
       );
       cancellation.throwIfCancelled();
-      if (generation != _categoryGeneration) return;
+      if (!ref.mounted || _categoryCancellation != cancellation) return;
       switch (result) {
         case DataFailure<List<Topic>>(:final DataError error):
           state = state.copyWith(loading: false, error: error);
@@ -72,11 +68,8 @@ class TopicsViewModel extends Notifier<TopicsUiState> {
     } on RequestCancelledException {
       // 隐藏或已销毁的标签页不得发布迟到的分类树。
     } finally {
-      if (generation == _categoryGeneration) {
-        _categoryBusy = false;
-        if (_visible && state.loading && cancellation.isCancelled) {
-          unawaited(Future<void>.microtask(retryTopics));
-        }
+      if (_categoryCancellation == cancellation) {
+        _categoryCancellation = null;
       }
     }
   }
@@ -223,9 +216,10 @@ class TopicsViewModel extends Notifier<TopicsUiState> {
     _visible = visible;
     if (!visible) {
       _categoryCancellation?.cancel();
+      _categoryCancellation = null;
       _pages[state.selectedId]?.pauseLoading();
     } else {
-      if (state.loading && !_categoryBusy) unawaited(retryTopics());
+      if (state.loading) unawaited(retryTopics());
       final PagingController<Article, int>? selected = _pages[state.selectedId];
       if (selected != null) {
         unawaited(selected.startInitialLoad());

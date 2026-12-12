@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanandroid_flutter/src/core/cancellation/request_cancellation.dart';
@@ -45,18 +46,28 @@ SessionStore _store(SessionStorage storage) => SessionStore(storage: storage);
 
 void main() {
   test('parses dashed Netscape Expires dates emitted by wanandroid', () {
+    final expiry = DateTime.utc(
+      DateTime.now().toUtc().year + 1,
+      10,
+      21,
+      13,
+      36,
+      34,
+    );
+    final headerDate = HttpDate.format(expiry).replaceFirst(' Oct ', '-Oct-');
     final cookie = WebCookie.parse(
-      'loginUserName=fixture-user; '
-      'Expires=Wed, 21-Oct-2026 13:36:34 GMT; Path=/',
+      'loginUserName=fixture-user; Expires=$headerDate; Path=/',
       apiHost: 'wanandroid.com',
     );
     expect(cookie, isNotNull);
     expect(cookie!.persistent, isTrue);
     expect(cookie.expired, isFalse);
-    expect(
-      cookie.expiresAtMilliseconds,
-      DateTime.utc(2026, 10, 21, 13, 36, 34).millisecondsSinceEpoch,
+    expect(cookie.expiresAtMilliseconds, expiry.millisecondsSinceEpoch);
+    final expired = WebCookie.parse(
+      'loginUserName=fixture-user; Expires=Wed, 21-Oct-2015 13:36:34 GMT; Path=/',
+      apiHost: 'wanandroid.com',
     );
+    expect(expired?.expired, isTrue);
   });
 
   test('session cookies without expiry stay alive in memory only', () {
@@ -90,11 +101,10 @@ void main() {
           value: 'fixture-user',
           domain: 'wanandroid.com',
           path: '/',
-          expiresAtMilliseconds: DateTime.utc(
-            2026,
-            10,
-            21,
-          ).millisecondsSinceEpoch,
+          expiresAtMilliseconds: DateTime.now()
+              .toUtc()
+              .add(const Duration(days: 1))
+              .millisecondsSinceEpoch,
           persistent: true,
         ),
       ]);

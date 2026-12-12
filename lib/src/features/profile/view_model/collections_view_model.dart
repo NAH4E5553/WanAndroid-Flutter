@@ -1,11 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:wanandroid_flutter/src/core/paging/paging_controller.dart';
+import 'package:wanandroid_flutter/src/core/paging/paging_state.dart';
 import 'package:wanandroid_flutter/src/core/providers.dart';
 import 'package:wanandroid_flutter/src/core/result/data_result.dart';
 import 'package:wanandroid_flutter/src/data/repository/contract/collection_repository.dart';
 import 'package:wanandroid_flutter/src/model/collection.dart';
-import 'package:wanandroid_flutter/src/model/page_result.dart';
 
 final NotifierProvider<CollectionsViewModel, CollectionsUiState>
 collectionsViewModelProvider =
@@ -15,169 +16,105 @@ collectionsViewModelProvider =
 
 class CollectionsUiState {
   const CollectionsUiState({
-    this.items = const <CollectionItem>[],
+    this.page = const PagedState<CollectionItem>(),
     this.generation,
-    this.nextPage,
-    this.loading = false,
-    this.appending = false,
-    this.error,
     this.busyKeys = const <String>{},
   });
 
-  final List<CollectionItem> items;
+  final PagedState<CollectionItem> page;
   final int? generation;
-  final int? nextPage;
-  final bool loading;
-  final bool appending;
-  final DataError? error;
   final Set<String> busyKeys;
 
-  CollectionsUiState copyWith({
-    List<CollectionItem>? items,
-    int? generation,
-    bool clearGeneration = false,
-    int? nextPage,
-    bool clearNextPage = false,
-    bool? loading,
-    bool? appending,
-    DataError? error,
-    bool clearError = false,
-    Set<String>? busyKeys,
-  }) => CollectionsUiState(
-    items: items ?? this.items,
-    generation: clearGeneration ? null : generation ?? this.generation,
-    nextPage: clearNextPage ? null : nextPage ?? this.nextPage,
-    loading: loading ?? this.loading,
-    appending: appending ?? this.appending,
-    error: clearError ? null : error ?? this.error,
-    busyKeys: busyKeys ?? this.busyKeys,
-  );
+  List<CollectionItem> get items => page.items;
 }
 
 class CollectionsViewModel extends Notifier<CollectionsUiState> {
-  static const int _firstPage = 0;
-
   late final CollectionRepository _repository;
-  bool _active = true;
+  PagingController<CollectionItem, int>? _paging;
+  StreamSubscription<PagingSnapshot<CollectionItem, int>>? _subscription;
 
   @override
   CollectionsUiState build() {
-    _active = true;
     _repository = ref.read(collectionRepositoryProvider);
     _repository.addListener(_onCollectionChanged);
     ref.onDispose(() {
-      _active = false;
       _repository.removeListener(_onCollectionChanged);
+      _disposePaging();
     });
-    final int? generation = _repository.current.generation;
-    unawaited(Future<void>.microtask(refresh));
+    return _startPaging(_repository.current);
+  }
+
+  void _disposePaging() {
+    unawaited(_subscription?.cancel());
+    unawaited(_paging?.dispose());
+    _subscription = null;
+    _paging = null;
+  }
+
+  CollectionsUiState _startPaging(CollectionSnapshot snapshot) {
+    final int? generation = snapshot.generation;
+    if (generation == null) return const CollectionsUiState();
+    final paging = PagingController<CollectionItem, int>(
+      initialPage: 0,
+      initialContext: generation,
+      keyOf: (item) => item.target.recordId!,
+      requestPage: (account, page, cancellation) =>
+          _repository.page(account, page),
+    );
+    _paging = paging;
+    _subscription = paging.changes.listen((_) => _onCollectionChanged());
+    unawaited(Future<void>.microtask(paging.startInitialLoad));
     return CollectionsUiState(
       generation: generation,
-      loading: generation != null,
-      busyKeys: _busyKeys(_repository.current),
+      page: const PagedState<CollectionItem>(initial: LoadLoading()),
+      busyKeys: _busyKeys(snapshot),
     );
   }
 
-  Future<void> refresh() async {
-    final int? generation = _repository.current.generation;
-    if (generation == null) {
-      state = CollectionsUiState(busyKeys: _busyKeys(_repository.current));
-      return;
-    }
-    state = state.copyWith(
-      generation: generation,
-      loading: true,
-      clearError: true,
-    );
-    final DataResult<PageResult<CollectionItem>> result = await _repository
-        .page(generation, _firstPage);
-    if (!_active || generation != state.generation) return;
-    state = switch (result) {
-      DataSuccess<PageResult<CollectionItem>>(:final value) => state.copyWith(
-        items: List<CollectionItem>.unmodifiable(value.items),
-        nextPage: value.nextPage,
-        clearNextPage: value.nextPage == null,
-        loading: false,
-        clearError: true,
-      ),
-      DataFailure<PageResult<CollectionItem>>(:final error) => state.copyWith(
-        loading: false,
-        error: error,
-      ),
-    };
-  }
-
-  Future<void> loadMore() async {
-    final int? generation = state.generation;
-    final int? nextPage = state.nextPage;
-    if (generation == null || nextPage == null || state.appending) return;
-    state = state.copyWith(appending: true);
-    final DataResult<PageResult<CollectionItem>> result = await _repository
-        .page(generation, nextPage);
-    if (!_active || generation != state.generation) return;
-    state = switch (result) {
-      DataSuccess<PageResult<CollectionItem>>(:final value) => state.copyWith(
-        items: List<CollectionItem>.unmodifiable(<CollectionItem>[
-          ...state.items,
-          ...value.items,
-        ]),
-        nextPage: value.nextPage,
-        clearNextPage: value.nextPage == null,
-        appending: false,
-      ),
-      DataFailure<PageResult<CollectionItem>>() => state.copyWith(
-        appending: false,
-      ),
-    };
-  }
+  Future<void> refresh() => _paging?.refresh() ?? Future<void>.value();
+  Future<void> retryInitial() =>
+      _paging?.retryInitial() ?? Future<void>.value();
+  Future<void> retryRefresh() =>
+      _paging?.retryRefresh() ?? Future<void>.value();
+  Future<void> loadMore() => _paging?.loadMore() ?? Future<void>.value();
+  Future<void> retryAppend() => _paging?.retryAppend() ?? Future<void>.value();
+  Future<void> continueAfterPause() =>
+      _paging?.continueAfterPause() ?? Future<void>.value();
 
   Future<bool> remove(CollectionItem item) async {
     final int? generation = _repository.current.generation;
-    if (generation == null) return false;
+    if (generation == null || !state.items.contains(item)) return false;
     final DataResult<void> result = await _repository.setCollected(
       generation,
       item.target,
       false,
     );
-    if (!_active) return false;
+    if (!ref.mounted || generation != state.generation) return false;
     if (result is DataSuccess<void>) {
-      state = state.copyWith(
-        items: List<CollectionItem>.unmodifiable(
-          state.items.where(
-            (CollectionItem current) => current.target.key != item.target.key,
-          ),
-        ),
-      );
+      _paging?.removeWhere((current) => current.target == item.target);
       return true;
     }
     return false;
   }
 
   void _onCollectionChanged() {
-    if (!_active) return;
     final CollectionSnapshot snapshot = _repository.current;
-    final int? generation = snapshot.generation;
-    if (generation == null) {
-      state = CollectionsUiState(busyKeys: _busyKeys(snapshot));
+    final paging = _paging;
+    if (snapshot.generation != paging?.state.context) {
+      _disposePaging();
+      state = _startPaging(snapshot);
       return;
     }
-    if (generation != state.generation) {
-      state = CollectionsUiState(
-        generation: generation,
-        loading: true,
-        busyKeys: _busyKeys(snapshot),
-      );
-      unawaited(refresh());
-      return;
-    }
-    state = state.copyWith(
-      // 仓储通知就是跨页失效的通道。因此阅读器侧的取消收藏会直接
-      // 移除匹配的行，而无需等待本页面
-      // 再发起一次列表请求。
-      items: List<CollectionItem>.unmodifiable(
-        state.items.where(
-          (CollectionItem item) =>
-              snapshot.status(item.target).collected != false,
+    if (paging == null) return;
+    // 跨页取消只由仓储判定。每次追加、重试和仓储通知都应用当前快照。
+    final page = paging.state.page;
+    state = CollectionsUiState(
+      generation: snapshot.generation,
+      page: page.copyWith(
+        items: List<CollectionItem>.unmodifiable(
+          page.items.where(
+            (item) => snapshot.status(item.target).collected != false,
+          ),
         ),
       ),
       busyKeys: _busyKeys(snapshot),

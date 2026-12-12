@@ -7,6 +7,21 @@ import 'package:wanandroid_flutter/src/data/repository/implementation/default_se
 import 'package:wanandroid_flutter/src/data/storage/search_history_storage.dart';
 
 void main() {
+  test('history reads and writes never split a surrogate pair', () async {
+    final prefix = '字' * 199;
+    final storage = _MemoryStorage(['$prefix📖']);
+    final repository = DefaultSearchSuggestionsRepository(
+      storage,
+      _UnusedNetwork(),
+    );
+    expect((await repository.loadHistory()).items, [prefix]);
+    expect(await repository.record('$prefix📚'), isTrue);
+    expect(storage.values, [prefix]);
+    final fits = '${'字' * 198}📖';
+    expect(await repository.record('$fits页'), isTrue);
+    expect(storage.values.first, fits);
+  });
+
   test('normalizes, deduplicates, truncates and caps search history', () async {
     final _MemoryStorage storage = _MemoryStorage(<String>[
       ' old ',

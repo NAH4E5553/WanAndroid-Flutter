@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanandroid_flutter/src/app/startup/startup_reveal_layer.dart';
 import 'package:wanandroid_flutter/src/core/diagnostics/startup_metrics.dart';
+import 'package:wanandroid_flutter/src/core/theme/wan_theme.dart';
 import 'package:wanandroid_flutter/src/features/home/state/home_ui_state.dart';
 import 'package:wanandroid_flutter/src/features/home/view/home_screen.dart';
 import 'package:wanandroid_flutter/src/features/home/view_model/home_view_model.dart';
@@ -29,6 +30,7 @@ void main() {
           homeViewModelProvider.overrideWith(_LoadingHomeViewModel.new),
         ],
         child: MaterialApp(
+          theme: wanTheme(brightness: Brightness.light),
           home: MediaQuery(
             data: const MediaQueryData(disableAnimations: true),
             child: StartupRevealLayer(

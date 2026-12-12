@@ -129,6 +129,18 @@ class PagingController<T, C> {
     return _launch(page, _PagingOperation.manualContinue);
   }
 
+  void removeWhere(bool Function(T item) matches) {
+    if (_disposed) return;
+    final page = _state.page;
+    final items = page.items
+        .where((item) => !matches(item))
+        .toList(growable: false);
+    if (items.length == page.items.length) return;
+    _publish(
+      _state.copyWith(page: page.copyWith(items: List<T>.unmodifiable(items))),
+    );
+  }
+
   void pauseLoading() {
     final _PagingRequest? request = _active;
     if (request == null || _disposed) {
@@ -281,7 +293,7 @@ class PagingController<T, C> {
     _publish(
       _state.copyWith(
         page: PagedState<T>(
-          items: merged.values.toList(growable: false),
+          items: List<T>.unmodifiable(merged.values),
           nextPage: result.nextPage,
           consecutiveNoProgress: noProgress,
           autoLoadPaused: paused,

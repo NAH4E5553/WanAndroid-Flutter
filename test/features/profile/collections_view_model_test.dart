@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,67 @@ import 'package:wanandroid_flutter/src/model/collection.dart';
 import 'package:wanandroid_flutter/src/model/page_result.dart';
 
 void main() {
+  test(
+    'a late append cannot displace a newer refresh of the same account',
+    () async {
+      final repository = _CollectionFixture()
+        ..responses.add(
+          const DataSuccess<PageResult<CollectionItem>>(
+            PageResult<CollectionItem>(items: [_item], nextPage: 1),
+          ),
+        );
+      final container = ProviderContainer(
+        overrides: [collectionRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      final view = container.listen(collectionsViewModelProvider, (_, _) {});
+      final model = container.read(collectionsViewModelProvider.notifier);
+      await pumpEventQueue();
+      final oldPage = Completer<DataResult<PageResult<CollectionItem>>>();
+      repository.pending = oldPage;
+      final append = model.loadMore();
+      repository.pending = null;
+      await model.refresh();
+      oldPage.complete(
+        const DataSuccess<PageResult<CollectionItem>>(
+          PageResult<CollectionItem>(items: [_item], nextPage: 2),
+        ),
+      );
+      await append;
+      await model.loadMore();
+      expect(repository.pages, [0, 1, 0]);
+      expect(view.read().items, [_item]);
+    },
+  );
+
+  test(
+    'overlapping pages update the same record and stop after two repeats',
+    () async {
+      final repository = _CollectionFixture()
+        ..responses.addAll([
+          for (int page = 0; page < 4; page++)
+            DataSuccess<PageResult<CollectionItem>>(
+              PageResult<CollectionItem>(
+                items: const [_item],
+                nextPage: page + 1,
+              ),
+            ),
+        ]);
+      final container = ProviderContainer(
+        overrides: [collectionRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      final view = container.listen(collectionsViewModelProvider, (_, _) {});
+      final model = container.read(collectionsViewModelProvider.notifier);
+      await pumpEventQueue();
+      await model.loadMore();
+      await model.loadMore();
+      await model.loadMore();
+      expect(view.read().items, [_item]);
+      expect(repository.pages, [0, 1, 2]);
+    },
+  );
+
   test('collections view model owns paging and removal', () async {
     final _CollectionFixture repository = _CollectionFixture();
     final ProviderContainer container = ProviderContainer(
@@ -63,6 +126,8 @@ void main() {
 
 final class _CollectionFixture extends ChangeNotifier
     implements CollectionRepository {
+  final responses = <DataResult<PageResult<CollectionItem>>>[];
+  Completer<DataResult<PageResult<CollectionItem>>>? pending;
   final List<int> pages = <int>[];
   CollectionSnapshot _snapshot = const CollectionSnapshot(
     generation: 1,
@@ -98,6 +163,8 @@ final class _CollectionFixture extends ChangeNotifier
     int page,
   ) async {
     pages.add(page);
+    if (pending != null) return pending!.future;
+    if (responses.isNotEmpty) return responses.removeAt(0);
     return const DataSuccess<PageResult<CollectionItem>>(
       PageResult<CollectionItem>(
         items: <CollectionItem>[_item],

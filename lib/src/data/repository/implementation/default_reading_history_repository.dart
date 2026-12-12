@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:drift/drift.dart';
 import 'package:wanandroid_flutter/src/core/reader/reader_url_policy.dart';
+import 'package:wanandroid_flutter/src/core/text/text_limits.dart';
 import 'package:wanandroid_flutter/src/data/database/reading_history_database.dart';
 import 'package:wanandroid_flutter/src/data/repository/contract/reading_history_repository.dart';
 import 'package:wanandroid_flutter/src/model/reading_history_entry.dart';
@@ -98,7 +99,7 @@ class DefaultReadingHistoryRepository implements ReadingHistoryRepository {
             url: canonical.toString(),
             title: trimmedTitle.isEmpty
                 ? canonical.toString()
-                : trimmedTitle.substring(0, trimmedTitle.length.clamp(0, 200)),
+                : limitHistoryTitle(trimmedTitle),
             articleId: Value(
               articleId != null && articleId >= 0 ? articleId : null,
             ),

@@ -17,6 +17,24 @@ void main() {
   tearDown(() async => database.close());
 
   test(
+    'a title at the length limit round-trips without a replacement character',
+    () async {
+      final prefix = '字' * 199;
+      await repository.record(
+        url: 'https://example.test/title',
+        title: '$prefix📖页',
+      );
+      expect((await repository.page()).single.title, prefix);
+      final fits = '${'字' * 198}📖';
+      await repository.record(
+        url: 'https://example.test/title',
+        title: '$fits页',
+      );
+      expect((await repository.page()).single.title, fits);
+    },
+  );
+
+  test(
     'fragment dedupes while distinct queries remain and article ID updates',
     () async {
       await repository.record(

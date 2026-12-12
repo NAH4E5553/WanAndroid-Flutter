@@ -12,6 +12,8 @@ readingHistoryViewModelProvider =
       ReadingHistoryUiState
     >(ReadingHistoryViewModel.new);
 
+enum HistoryReadFailure { reload, append }
+
 class ReadingHistoryUiState {
   const ReadingHistoryUiState({
     this.entries = const <ReadingHistoryEntry>[],
@@ -23,13 +25,13 @@ class ReadingHistoryUiState {
   final List<ReadingHistoryEntry> entries;
   final bool loading;
   final bool hasMore;
-  final Object? error;
+  final HistoryReadFailure? error;
 
   ReadingHistoryUiState copyWith({
     List<ReadingHistoryEntry>? entries,
     bool? loading,
     bool? hasMore,
-    Object? error,
+    HistoryReadFailure? error,
     bool clearError = false,
   }) => ReadingHistoryUiState(
     entries: entries ?? this.entries,
@@ -40,6 +42,7 @@ class ReadingHistoryUiState {
 }
 
 class ReadingHistoryViewModel extends Notifier<ReadingHistoryUiState> {
+  static const int _pageSize = 20;
   late final ReadingHistoryRepository _repository;
   StreamSubscription<int>? _subscription;
   int _loadEpoch = 0;
@@ -65,12 +68,13 @@ class ReadingHistoryViewModel extends Notifier<ReadingHistoryUiState> {
   }
 
   Future<void> reload() async {
+    if (!_active) return;
     _loadEpoch++;
-    state = state.copyWith(hasMore: true);
     await _load(reset: true);
   }
 
-  Future<void> loadMore() => _load();
+  Future<void> loadMore() =>
+      state.error == HistoryReadFailure.reload ? reload() : _load();
 
   Future<bool> delete(String url) async {
     try {
@@ -91,26 +95,35 @@ class ReadingHistoryViewModel extends Notifier<ReadingHistoryUiState> {
   }
 
   Future<void> _load({bool reset = false}) async {
-    if (!_active || (state.loading && !reset) || !state.hasMore) return;
+    if (!_active || (!reset && (state.loading || !state.hasMore))) return;
     final int epoch = _loadEpoch;
     state = state.copyWith(loading: true, clearError: true);
     try {
-      final List<ReadingHistoryEntry> rows = await _repository.page(
-        offset: reset ? 0 : state.entries.length,
-      );
-      if (!_active || epoch != _loadEpoch) return;
+      final int loaded = state.entries.length;
+      final entries = <ReadingHistoryEntry>[if (!reset) ...state.entries];
+      // 变更后的偏移量可能已移动。读完原先可见的范围再一次性替换。
+      bool hasMore;
+      do {
+        final rows = await _repository.page(
+          offset: entries.length,
+          limit: _pageSize,
+        );
+        if (!_active || epoch != _loadEpoch) return;
+        entries.addAll(rows);
+        hasMore = rows.length == _pageSize;
+      } while (hasMore && entries.length < loaded);
       state = state.copyWith(
-        entries: List<ReadingHistoryEntry>.unmodifiable(<ReadingHistoryEntry>[
-          if (!reset) ...state.entries,
-          ...rows,
-        ]),
-        hasMore: rows.length == 20,
+        entries: List<ReadingHistoryEntry>.unmodifiable(entries),
+        hasMore: hasMore,
         loading: false,
         clearError: true,
       );
-    } on Object catch (error) {
+    } on Object {
       if (!_active || epoch != _loadEpoch) return;
-      state = state.copyWith(loading: false, error: error);
+      state = state.copyWith(
+        loading: false,
+        error: reset ? HistoryReadFailure.reload : HistoryReadFailure.append,
+      );
     }
   }
 }
